@@ -80,6 +80,10 @@ static void snprintf_fallback_impl(char** destination, size_t* destination_size,
     4.3) append the function name, file name and line number to the destination
 */
 
+#if !defined(_M_IX86)
+/*Full stack capture implementation for x64 and ARM64.
+x86 (32-bit) is handled by stubs below because it has no RtlVirtualUnwind/RtlLookupFunctionEntry.*/
+
 #if defined(_M_ARM64)
 #define INSTRUCTION_POINTER_REGISTER Pc
 #define FRAME_POINTER_REGISTER Fp
@@ -90,15 +94,6 @@ static void snprintf_fallback_impl(char** destination, size_t* destination_size,
 #define FRAME_POINTER_REGISTER Rbp
 #define STACK_POINTER_REGISTER Rsp
 #define CAPTURE_TOP_OF_STACK true
-#elif defined(_M_IX86)
-/* x86 (32-bit) does not have RtlVirtualUnwind or modern dbghelp support.
-   Provide stub implementations that succeed but do not capture a real stack trace.
-   This allows c-logging to link on x86 while clearly indicating the limitation. */
-#define INSTRUCTION_POINTER_REGISTER Eip
-#define FRAME_POINTER_REGISTER Ebp
-#define STACK_POINTER_REGISTER Esp
-#define CAPTURE_TOP_OF_STACK false
-#define IS_X86_STUB 1
 #else
 #error unsupported architecture
 #endif
@@ -143,11 +138,6 @@ static DWORD64 strip_pac(DWORD64 address)
     return address;
 #endif
 }
-
-#if !defined(_M_IX86)
-/*Full stack capture implementation for x64 and ARM64.
-x86 (32-bit) is handled by stubs below because RtlVirtualUnwind and modern dbghelp
-stack-walking APIs are not available or well-supported on 32-bit Windows.*/
 
 /*get_thread_stack_init is not thread safe. There should not be 2 threads that call this function - ever. Canon place to have it is: platform_init() -> logger_init() -> get_thread_stack_init() */
 int get_thread_stack_init(void)
@@ -623,10 +613,7 @@ void get_thread_stack_deinit(void)
 }
 
 #else
-/*Stub implementations for x86 (32-bit).
-On x86, dbghelp's stack-walking functions (RtlVirtualUnwind, RtlLookupFunctionEntry) either don't exist
-or are not reliably available. These stubs allow the library to link on x86 while clearly indicating
-that full stack capture is not supported.*/
+/*x86 (32-bit) stubs: stack capture is not supported, so these succeed without capturing a stack.*/
 
 int get_thread_stack_init(void)
 {
@@ -641,8 +628,6 @@ void get_thread_stack_refresh_module_list(void)
 
 void get_thread_stack(DWORD threadId, char* destination, size_t destinationSize)
 {
-    (void)threadId;
-
     if ((destination == NULL) || (destinationSize == 0))
     {
         (void)printf("invalid parameter: DWORD threadId=%" PRIu32 ", destination=%p, destinationSize=%zu\n", threadId, destination, destinationSize);
