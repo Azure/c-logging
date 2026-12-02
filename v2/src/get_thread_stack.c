@@ -80,6 +80,10 @@ static void snprintf_fallback_impl(char** destination, size_t* destination_size,
     4.3) append the function name, file name and line number to the destination
 */
 
+#if !defined(_M_IX86)
+/*Full stack capture implementation for x64 and ARM64.
+x86 (32-bit) is handled by stubs below because it has no RtlVirtualUnwind/RtlLookupFunctionEntry.*/
+
 #if defined(_M_ARM64)
 #define INSTRUCTION_POINTER_REGISTER Pc
 #define FRAME_POINTER_REGISTER Fp
@@ -607,6 +611,39 @@ void get_thread_stack_deinit(void)
         /*do nothing*/
     }
 }
+
+#else
+/*x86 (32-bit) stubs: stack capture is not supported, so these succeed without capturing a stack.*/
+
+int get_thread_stack_init(void)
+{
+    /*x86 stack capture is a no-op; return success anyway*/
+    return 0;
+}
+
+void get_thread_stack_refresh_module_list(void)
+{
+    /*x86 stub: no-op*/
+}
+
+void get_thread_stack(DWORD threadId, char* destination, size_t destinationSize)
+{
+    if ((destination == NULL) || (destinationSize == 0))
+    {
+        (void)printf("invalid parameter: DWORD threadId=%" PRIu32 ", destination=%p, destinationSize=%zu\n", threadId, destination, destinationSize);
+    }
+    else
+    {
+        snprintf_fallback(&destination, &destinationSize, snprintfFailed, sizeof(snprintfFailed), "stack capture not supported on x86");
+    }
+}
+
+void get_thread_stack_deinit(void)
+{
+    /*x86 stub: no-op*/
+}
+
+#endif
 
 #elif defined(__linux__) || defined(__APPLE__)
 /*for all the others we don't provide a way to inspect another thread's call stack (yet).*/
