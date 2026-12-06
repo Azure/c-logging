@@ -2,13 +2,17 @@ name: $(BuildID)_$(BuildDefinitionName)_$(SourceBranchName)_$(Date:yyyyMMdd)$(Re
 
 parameters:
   - name: pool_name_windows_x64
-    displayName: 'Windows x64 Pool'
+    displayName: 'Windows x64 build pool'
     type: string
-    default: 'Azure-MessagingStore-Win-x64-xpairs-v96'
+    default: 'Gate-Win-x64-v99-build'
   - name: pool_name_windows_arm64
-    displayName: 'Windows ARM64 Pool'
+    displayName: 'Windows ARM64 build pool'
     type: string
-    default: 'Azure-MessagingStore-Win-ARM64-xpairs-v96'
+    default: 'Gate-Win-ARM64-v99-build'
+  - name: pool_name_windows_x64_test
+    displayName: 'Windows x64 test pool'
+    type: string
+    default: 'Gate-Win-x64-v99-test'
   - name: pool_name_linux
     displayName: 'Linux Pool'
     type: string
@@ -22,7 +26,7 @@ resources:
     type: github
     name: azure/c-build-tools
     endpoint: github.com_azure
-    ref: 153bb2638d00700e59a7531a348777ab5cd20733
+    ref: 707f34a57b601ec7afe7a459e5257c11e99fc3f0
 
 jobs:
 - template: /pipeline_templates/build_all_flavors.yml@c_build_tools
@@ -34,14 +38,14 @@ jobs:
 
 - template: /pipeline_templates/run_master_check.yml@c_build_tools
   parameters:
-    pool_name: ${{ parameters.pool_name_windows_x64 }}
+    pool_name: ${{ parameters.pool_name_windows_x64_test }}
 
 - template: /pipeline_templates/codeql3000_default.yml@c_build_tools
   parameters:
     pool_name: 'Azure-MessagingStore-Win-x64-Daldsv7-v07'
 
 - job: windowsx64etwperf
-  displayName: 'Run Windows x64 RelWithDebInfo ETW Perf tests'
+  displayName: 'Build Windows x64 RelWithDebInfo ETW Perf tests'
   pool:
     name: ${{ parameters.pool_name_windows_x64 }}
     demands:
@@ -84,6 +88,51 @@ jobs:
       configuration: 'RelWithDebInfo'
       msbuildArgs: '/t:restore /t:build'
 
+  - template: /pipeline_templates/publish_test_inputs.yml@c_build_tools
+    parameters:
+      artifact_name: 'x64_RelWithDebInfo_perf_test_inputs'
+
+  - task: PublishPipelineArtifact@1
+    displayName: 'Publish artifacts'
+    inputs:
+      targetPath: '$(Build.BinariesDirectory)/build_x64'
+      artifactName: 'x64_RelWithDebInfo_perf'
+      parallel: true
+    condition: failed()
+
+  - template: /pipeline_templates/clean_ado_folders.yml@c_build_tools
+
+- job: windowsx64etwperf_run
+  displayName: 'Run Windows x64 RelWithDebInfo ETW Perf tests'
+  dependsOn: windowsx64etwperf
+  pool:
+    name: ${{ parameters.pool_name_windows_x64_test }}
+
+  workspace:
+    clean: all
+
+  steps:
+  - template: /pipeline_templates/get_machine_information.yml@c_build_tools
+
+  # Only c-build-tools is needed, for discover_native_tools.yml
+  - checkout: self
+    # Retry on failure to handle transient network connection failures (curl 56 / early EOF).
+    retryCountOnTaskFailure: 3
+    submodules: false
+    clean: false
+    fetchDepth: 1
+
+  - script: git submodule update --init --depth 1 deps/c-build-tools
+    displayName: 'Shallow checkout c-build-tools'
+
+  - template: /pipeline_templates/discover_native_tools.yml@c_build_tools
+    parameters:
+      architecture: 'x64'
+
+  - template: /pipeline_templates/download_test_inputs.yml@c_build_tools
+    parameters:
+      artifact_name: 'x64_RelWithDebInfo_perf_test_inputs'
+
   - template: /pipeline_templates/tasks/ctest.yml@c_build_tools
     parameters:
       architecture: 'x64'
@@ -95,7 +144,7 @@ jobs:
     displayName: 'Publish artifacts'
     inputs:
       targetPath: '$(Build.BinariesDirectory)/build_x64'
-      artifactName: 'x64_RelWithDebInfo_perf'
+      artifactName: 'x64_RelWithDebInfo_perf_run'
       parallel: true
     condition: failed()
 
