@@ -172,6 +172,13 @@ int get_thread_stack_init(void)
                 }
             }
 
+            /*without SYMOPT_DEFERRED_LOADS, SymInitialize(..., TRUE) reads the PDB of every module already loaded in the process.
+            Every module that statically links c-logging has its own copy of this state, so a process that loads many of them
+            (e.g. a test host running many test DLLs) would hold one full copy of all loaded PDBs per module and run out of memory.
+            With deferred loads a PDB is read only when a stack is resolved in its module.
+            Symbol options are global to dbghelp, so the existing ones are preserved.*/
+            (void)SymSetOptions(SymGetOptions() | SYMOPT_DEFERRED_LOADS);
+
             if (!SymInitialize(g.processHandle, userSearchPath, TRUE))
             {
                 (void)printf("failure (GetLastError()=0x%" PRIx32 ") in SymInitialize(g.processHandle=%p, userSearchPath=%s, TRUE)",
